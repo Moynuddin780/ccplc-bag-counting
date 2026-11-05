@@ -1,0 +1,70 @@
+# CCPLC — AIoT bag counting · production stack
+#
+#   scripts/stage-dxrt-sdk.sh        # once per DX-RT upgrade: copy the host runtime into the build
+#   docker compose up -d --build     # dashboard on http://<appliance>:${CCPLC_HTTP_PORT:-80}
+#
+# Host requirements: DEEPX NPU driver + DX-RT installed, and the dxrtd service running on the host
+# (systemctl status dxrt). The backend joins the host IPC/PID namespaces to reach that service.
+name: ccplc
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      target: ${CCPLC_BUILD_TARGET:-runtime}   # prebuilt = use backend/build/ccplc_server (low-disk hosts)
+    image: ccplc/backend:${CCPLC_VERSION:-1.0.0}
+    restart: unless-stopped
+    init: true
+    user: "${CCPLC_UID:-1000}:${CCPLC_GID:-1000}"
+    ipc: host          # DX-RT service (dxrtd) runs on the host
+    pid: host          # dxrtd tracks client processes by pid
+    devices:
+      - /dev/dxrt0:/dev/dxrt0
+      - /dev/dri:/dev/dri   # Intel iGPU: video decoding / scaling via GStreamer + VA-API
+    group_add:
+      - "${CCPLC_RENDER_GID:-992}"   # gid of the host's "render" group (getent group render)
+    environment:
+      CCPLC_LOG_LEVEL: ${CCPLC_LOG_LEVEL:-info}
+      CCPLC_HW_DECODE: ${CCPLC_HW_DECODE:-none}
+      CCPLC_CAPTURE: ${CCPLC_CAPTURE:-auto}   # auto = GPU decoding when available, ffmpeg = always CPU
+    volumes:
+      - ./backend/config:/app/config:ro
+      - ./backend/models:/app/models:ro
+      - ${CCPLC_DATA_DIR:-./backend/data}:/app/data
+      - /etc/localtime:/etc/localtime:ro   # shifts and report dates follow the appliance clock
+    ports:
+      # Loopback only: lets tools / the Vite dev server on this PC reach the API. Not exposed on the LAN.
+      - "127.0.0.1:${CCPLC_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 20s
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ccplc/frontend:${CCPLC_VERSION:-1.0.0}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_ADDR: backend:8000
+    ports:
+      - "${CCPLC_HTTP_PORT:-80}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    logging: *logging

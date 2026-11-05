@@ -1,0 +1,4 @@
+build/
+data/
+third_party/dxrt-sdk/
+models/*.dxnn

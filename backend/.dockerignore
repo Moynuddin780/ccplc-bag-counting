@@ -1,0 +1,6 @@
+build/*
+!build/ccplc_server
+data/
+models/
+*.log
+.git

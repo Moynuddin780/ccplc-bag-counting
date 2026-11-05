@@ -1,0 +1,38 @@
+{
+  "model": {
+    "path": "models/yolov8s_ccplc.dxnn",
+    "class_names": ["OpcBag", "PccBag"],
+    "class_product": { "OpcBag": "OPC", "PccBag": "PCC" },
+    "conf_threshold": 0.40,
+    "nms_threshold": 0.45,
+    "output_layout": "auto",
+    "npu_bound": "NPU_ALL",
+    "buffer_count": 8
+  },
+  "pipeline": {
+    "belts": 8,
+    "max_infer_fps": 30,
+    "max_inflight_per_camera": 2,
+    "rtsp_transport": "tcp",
+    "hw_decode": "none",
+    "capture": "auto",
+    "gpu_max_width": 1280,
+    "rtsp_timeout_ms": 5000,
+    "reconnect_delay_ms": 3000,
+    "stream_max_width": 1280,
+    "jpeg_quality": 75,
+    "track_ttl_ms": 1500,
+    "track_max_distance": 0.15,
+    "min_hits": 2
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8000,
+    "data_dir": "data",
+    "static_dir": "",
+    "min_threads": 16,
+    "max_threads": 128,
+    "max_upload_mb": 4096,
+    "log_level": "info"
+  }
+}

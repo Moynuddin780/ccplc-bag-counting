@@ -1,0 +1,31 @@
+# Native (non-Docker) deployment: the backend serves the API and the built dashboard on one port.
+# Installed by scripts/install-service.sh to /etc/systemd/system/ccplc.service
+[Unit]
+Description=CCPLC AIoT bag counting (DEEPX DX-M1)
+After=network-online.target dxrt.service
+Wants=network-online.target
+Requires=dxrt.service
+
+[Service]
+Type=simple
+User=ccplc
+Group=ccplc
+WorkingDirectory=/opt/ccplc
+Environment=CCPLC_DATA_DIR=/var/lib/ccplc
+Environment=CCPLC_STATIC_DIR=/opt/ccplc/www
+Environment=CCPLC_PORT=8080
+ExecStart=/opt/ccplc/bin/ccplc_server --root /opt/ccplc
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/ccplc
+DeviceAllow=/dev/dxrt0 rw
+
+[Install]
+WantedBy=multi-user.target

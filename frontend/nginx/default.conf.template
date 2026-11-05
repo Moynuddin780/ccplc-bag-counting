@@ -1,0 +1,89 @@
+# CCPLC dashboard + API gateway. ${BACKEND_ADDR} is filled in from the environment at container start.
+
+server {
+    listen 80 default_server;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Recorded videos can be several GB; they are streamed to the backend, not buffered here.
+    client_max_body_size 4096m;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css text/csv application/javascript application/json image/svg+xml;
+
+    # Docker's DNS: re-resolve the backend if its container is recreated.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $backend http://${BACKEND_ADDR};
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Live previews for every tile over one WebSocket.
+    location = /api/live {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        access_log off;
+    }
+
+    # MJPEG previews (legacy / external viewers): frames pass through immediately.
+    location /api/stream/ {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        access_log off;
+    }
+
+    # Recorded-video upload: stream the request body straight to the backend.
+    location = /api/videos {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    location /api/ {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 150s;  # TEST may probe two RTSP URLs over a slow camera link
+    }
+
+    # Hashed build assets never change: cache for a year.
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Single-page app: every other path is the dashboard; index.html is always revalidated.
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    }
+}
